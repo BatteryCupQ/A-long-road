@@ -1,0 +1,773 @@
+--// Grape | A Long Drive - PART 1: CORE
+local Players    = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local Lighting   = game:GetService("Lighting")
+local CoreGui    = game:GetService("CoreGui")
+local Debris     = game:GetService("Debris")
+
+local LP     = Players.LocalPlayer
+
+---------------------------------------------------
+-- NOTIFICATION
+---------------------------------------------------
+local NotifGui = Instance.new("ScreenGui")
+NotifGui.Name = "GrapeNotif"
+NotifGui.ResetOnSpawn = false
+NotifGui.Parent = CoreGui
+
+local function ShowNotif(text, isOn)
+	for _, c in pairs(NotifGui:GetChildren()) do c:Destroy() end
+
+	local box = Instance.new("Frame")
+	box.Size = UDim2.new(0, 180, 0, 50)
+	box.Position = UDim2.new(1, -195, 1, -70)
+	box.BackgroundColor3 = isOn and Color3.fromRGB(30, 30, 30) or Color3.fromRGB(200, 200, 200)
+	box.BorderSizePixel = 0
+	box.Parent = NotifGui
+
+	local bc = Instance.new("UICorner")
+	bc.CornerRadius = UDim.new(0, 25)
+	bc.Parent = box
+
+	local lbl = Instance.new("TextLabel")
+	lbl.Size = UDim2.new(1, 0, 1, 0)
+	lbl.BackgroundTransparency = 1
+	lbl.Text = (isOn and "✓ " or "✗ ") .. text
+	lbl.TextColor3 = isOn and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(50, 50, 50)
+	lbl.Font = Enum.Font.GothamBold
+	lbl.TextSize = 14
+	lbl.Parent = box
+
+	task.delay(2, function()
+		pcall(function()
+			for i = 1, 10 do
+				box.BackgroundTransparency = i / 10
+				lbl.TextTransparency = i / 10
+				task.wait(0.05)
+			end
+			box:Destroy()
+		end)
+	end)
+end
+
+_G.ShowGrapeNotif = ShowNotif
+
+---------------------------------------------------
+-- SOUND
+---------------------------------------------------
+local function PlaySound(on)
+	local s = Instance.new("Sound")
+	s.SoundId = on and "rbxassetid://9119713951" or "rbxassetid://9119713960"
+	s.Volume = 0.5
+	s.Parent = workspace
+	s:Play()
+	Debris:AddItem(s, 2)
+end
+
+_G.PlayGrapeSound = PlaySound
+
+---------------------------------------------------
+-- LOW GRAPHICS
+---------------------------------------------------
+local OrigLight = {
+	GlobalShadows  = Lighting.GlobalShadows,
+	Brightness     = Lighting.Brightness,
+	OutdoorAmbient = Lighting.OutdoorAmbient,
+}
+
+_G.EnableLowGfx = function()
+	pcall(function() settings().Rendering.QualityLevel = Enum.QualityLevel.Level01 end)
+	Lighting.GlobalShadows  = false
+	Lighting.Brightness     = 2
+	Lighting.OutdoorAmbient = Color3.fromRGB(128,128,128)
+end
+
+_G.DisableLowGfx = function()
+	pcall(function() settings().Rendering.QualityLevel = Enum.QualityLevel.Automatic end)
+	Lighting.GlobalShadows  = OrigLight.GlobalShadows
+	Lighting.Brightness     = OrigLight.Brightness
+	Lighting.OutdoorAmbient = OrigLight.OutdoorAmbient
+end
+
+---------------------------------------------------
+-- INFINITE FUEL
+---------------------------------------------------
+local FuelConn = nil
+
+_G.EnableInfFuel = function()
+	FuelConn = RunService.Heartbeat:Connect(function()
+		pcall(function()
+			for _, obj in ipairs(workspace:GetDescendants()) do
+				local n = obj.Name:lower()
+				if n == "fuel" or n == "gas" or n == "gasoline" then
+					if (obj:IsA("NumberValue") or obj:IsA("IntValue")) and obj.Value < 30 then
+						obj.Value = 100
+					end
+				end
+			end
+		end)
+	end)
+end
+
+_G.DisableInfFuel = function()
+	if FuelConn then FuelConn:Disconnect(); FuelConn = nil end
+end
+
+---------------------------------------------------
+-- NO CAR DAMAGE
+---------------------------------------------------
+local DmgConn = nil
+
+_G.EnableNoCarDamage = function()
+	DmgConn = RunService.Heartbeat:Connect(function()
+		pcall(function()
+			for _, obj in ipairs(workspace:GetDescendants()) do
+				local n = obj.Name:lower()
+				if n:find("condition") or n:find("durability") then
+					if (obj:IsA("NumberValue") or obj:IsA("IntValue")) and obj.Value < 80 then
+						obj.Value = 100
+					end
+				end
+			end
+		end)
+	end)
+end
+
+_G.DisableNoCarDamage = function()
+	if DmgConn then DmgConn:Disconnect(); DmgConn = nil end
+end
+
+---------------------------------------------------
+-- SPEED HACK
+---------------------------------------------------
+_G.SpeedEnabled = false
+_G.SpeedMultiplier = 1.0
+local SpeedConn = nil
+
+local function GetVehicle()
+	local char = LP.Character
+	if not char then return nil end
+	
+	local root = char:FindFirstChild("HumanoidRootPart")
+	if not root then return nil end
+	
+	for _, obj in ipairs(workspace:GetDescendants()) do
+		if obj:IsA("VehicleSeat") and obj.Occupant == char then
+			local vehicle = obj.Parent
+			if vehicle then
+				local engine = vehicle:FindFirstChild("Engine") or vehicle:FindFirstChild("engine")
+				if engine then
+					return vehicle
+				end
+			end
+		end
+	end
+	return nil
+end
+
+_G.EnableSpeed = function()
+	if SpeedConn then SpeedConn:Disconnect() end
+	SpeedConn = RunService.Heartbeat:Connect(function(dt)
+		if not _G.SpeedEnabled then return end
+		pcall(function()
+			local vehicle = GetVehicle()
+			if not vehicle then return end
+			
+			local primary = vehicle.PrimaryPart or vehicle:FindFirstChildWhichIsA("BasePart")
+			if not primary then return end
+			
+			if _G.SpeedMultiplier > 1.0 then
+				local moveDir = primary.CFrame.LookVector
+				local currentVel = primary.AssemblyLinearVelocity
+				if currentVel.Magnitude > 2 then
+					if currentVel:Dot(moveDir) < 0 then
+						moveDir = -moveDir
+					end
+					local extraVelocity = moveDir * ((_G.SpeedMultiplier - 1) * 15 * dt)
+					
+					for _, obj in ipairs(vehicle:GetDescendants()) do
+						if obj:IsA("BasePart") and not obj:IsA("VehicleSeat") then
+							obj.AssemblyLinearVelocity = obj.AssemblyLinearVelocity + extraVelocity
+						end
+					end
+				end
+			end
+		end)
+	end)
+end
+
+_G.DisableSpeed = function()
+	if SpeedConn then SpeedConn:Disconnect(); SpeedConn = nil end
+end
+
+---------------------------------------------------
+-- COMPACT ESP
+---------------------------------------------------
+_G.ESPEnabled = false
+local ESPTags    = {}
+
+local ItemNames = {
+	gascan = "Канистра", gas = "Топливо", fuel = "Топливо",
+	jerry = "Канистра", oil = "Масло", petrol = "Бензин",
+	food = "Еда", donut = "Пончик", burger = "Бургер",
+	apple = "Яблоко", bread = "Хлеб", cake = "Торт",
+	sausage = "Сосиска", bun = "Булочка", croissant = "Круассан",
+	water = "Вода", cola = "Кола", coffee = "Кофе",
+	drink = "Напиток", bottle = "Бутылка", bloxade = "Блоксейд",
+	tire = "Шина", tyre = "Шина", wheel = "Колесо",
+	battery = "Аккумулятор", radiator = "Радиатор",
+	engine = "Двигатель", part = "Деталь", spare = "Запчасть",
+	money = "Деньги", cash = "Наличные", coin = "Монета",
+	bag = "Сумка", crate = "Ящик", sponge = "Губка",
+}
+
+local function GetRuName(name)
+	local n = name:lower()
+	for key, ruName in pairs(ItemNames) do
+		if n:find(key) then return ruName end
+	end
+	return name
+end
+
+local function IsItem(obj)
+	if not obj:IsA("BasePart") then return false end
+	if not obj.Parent then return false end
+	for _, plr in pairs(Players:GetPlayers()) do
+		if plr.Character and obj:IsDescendantOf(plr.Character) then return false end
+	end
+	local n = obj.Name:lower()
+	for key, _ in pairs(ItemNames) do
+		if n:find(key) then return true end
+	end
+	return false
+end
+
+local function AddTag(part)
+	if ESPTags[part] then return end
+
+	local bb = Instance.new("BillboardGui")
+	bb.Name        = "GrapeESPTag"
+	bb.Size        = UDim2.new(0, 60, 0, 18)
+	bb.StudsOffset = Vector3.new(0, 2, 0)
+	bb.MaxDistance = 40
+	bb.Adornee     = part
+	bb.AlwaysOnTop = true
+	bb.Parent      = part
+
+	local lbl = Instance.new("TextLabel")
+	lbl.Size                   = UDim2.new(1, 0, 1, 0)
+	lbl.BackgroundColor3       = Color3.new(0, 0, 0)
+	lbl.BackgroundTransparency = 0.5
+	lbl.TextColor3             = Color3.new(1, 1, 1)
+	lbl.Font                   = Enum.Font.GothamBold
+	lbl.TextSize               = 10
+	lbl.Text                   = GetRuName(part.Name)
+	lbl.BorderSizePixel        = 0
+	lbl.Parent                 = bb
+
+	local bc = Instance.new("UICorner")
+	bc.CornerRadius = UDim.new(0, 4)
+	bc.Parent = lbl
+
+	ESPTags[part] = bb
+end
+
+local function RemoveTag(part)
+	if ESPTags[part] then
+		pcall(function() ESPTags[part]:Destroy() end)
+		ESPTags[part] = nil
+	end
+end
+
+_G.ClearAllTags = function()
+	for part, _ in pairs(ESPTags) do
+		RemoveTag(part)
+	end
+end
+
+_G.ScanAndTag = function()
+	for part, _ in pairs(ESPTags) do
+		if not part.Parent then RemoveTag(part) end
+	end
+
+	if not _G.ESPEnabled then return end
+	if not LP.Character then return end
+
+	local myRoot = LP.Character:FindFirstChild("HumanoidRootPart")
+	if not myRoot then return end
+
+	for _, obj in ipairs(workspace:GetDescendants()) do
+		if IsItem(obj) then
+			local dist = (obj.Position - myRoot.Position).Magnitude
+			if dist <= 40 then
+				AddTag(obj)
+			else
+				if ESPTags[obj] then RemoveTag(obj) end
+			end
+		end
+	end
+end
+
+task.spawn(function()
+	while true do
+		pcall(_G.ScanAndTag)
+		task.wait(3)
+	end
+end)
+
+print("✅ Grape Core Loaded")
+--// Grape | A Long Drive - PART 2: GUI
+local CoreGui    = game:GetService("CoreGui")
+local UserInputService = game:GetService("UserInputService")
+
+pcall(function()
+	local old = CoreGui:FindFirstChild("GrapeMenu")
+	if old then old:Destroy() end
+end)
+
+local SGui = Instance.new("ScreenGui")
+SGui.Name = "GrapeMenu"
+SGui.ResetOnSpawn = false
+SGui.Parent = CoreGui
+
+local Main = Instance.new("Frame")
+Main.Size = UDim2.new(0, 300, 0, 450)
+Main.Position = UDim2.new(0.5, -150, 0.5, -225)
+Main.BackgroundColor3 = Color3.fromRGB(245, 245, 245)
+Main.BorderSizePixel  = 0
+Main.Active    = true
+Main.Draggable = true
+Main.ClipsDescendants = true
+Main.Parent = SGui
+
+local MC = Instance.new("UICorner")
+MC.CornerRadius = UDim.new(0, 16)
+MC.Parent = Main
+
+local TopBar = Instance.new("Frame")
+TopBar.Size = UDim2.new(1, 0, 0, 50)
+TopBar.BackgroundColor3 = Color3.fromRGB(248, 248, 248)
+TopBar.BorderSizePixel  = 0
+TopBar.Parent = Main
+
+local function MakeDot(color, x)
+	local d = Instance.new("Frame")
+	d.Size = UDim2.new(0, 13, 0, 13)
+	d.Position = UDim2.new(0, x, 0.5, -6)
+	d.BackgroundColor3 = color
+	d.BorderSizePixel  = 0
+	d.Parent = TopBar
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(1, 0)
+	c.Parent = d
+end
+
+MakeDot(Color3.fromRGB(255, 95, 86), 14)
+MakeDot(Color3.fromRGB(255, 189, 46), 33)
+MakeDot(Color3.fromRGB(39, 201, 63), 52)
+
+local Arrow = Instance.new("TextButton")
+Arrow.Size = UDim2.new(0, 32, 0, 32)
+Arrow.Position = UDim2.new(1, -42, 0.5, -16)
+Arrow.BackgroundTransparency = 1
+Arrow.Text = "‹"
+Arrow.TextColor3 = Color3.fromRGB(80, 80, 80)
+Arrow.Font = Enum.Font.GothamBold
+Arrow.TextSize = 24
+Arrow.Parent = TopBar
+
+local TitleLbl = Instance.new("TextLabel")
+TitleLbl.Size = UDim2.new(1, -90, 1, 0)
+TitleLbl.Position = UDim2.new(0, 78, 0, 0)
+TitleLbl.BackgroundTransparency = 1
+TitleLbl.Text = "Grape"
+TitleLbl.TextColor3 = Color3.fromRGB(40, 40, 40)
+TitleLbl.Font = Enum.Font.GothamBold
+TitleLbl.TextSize = 18
+TitleLbl.TextXAlignment = Enum.TextXAlignment.Left
+TitleLbl.Parent = TopBar
+
+local Divider = Instance.new("Frame")
+Divider.Size = UDim2.new(1, 0, 0, 1)
+Divider.Position = UDim2.new(0, 0, 0, 50)
+Divider.BackgroundColor3 = Color3.fromRGB(220, 220, 220)
+Divider.BorderSizePixel  = 0
+Divider.Parent = Main
+
+local Content = Instance.new("Frame")
+Content.Size = UDim2.new(1, 0, 1, -51)
+Content.Position = UDim2.new(0, 0, 0, 51)
+Content.BackgroundTransparency = 1
+Content.Parent = Main
+
+local TabBar = Instance.new("Frame")
+TabBar.Size = UDim2.new(1, -20, 0, 36)
+TabBar.Position = UDim2.new(0, 10, 0, 10)
+TabBar.BackgroundColor3 = Color3.fromRGB(230, 230, 230)
+TabBar.BorderSizePixel  = 0
+TabBar.Parent = Content
+local TBC = Instance.new("UICorner")
+TBC.CornerRadius = UDim.new(0, 10)
+TBC.Parent = TabBar
+
+local TabInd = Instance.new("Frame")
+TabInd.Size = UDim2.new(0.25, -4, 1, -6)
+TabInd.Position = UDim2.new(0, 3, 0, 3)
+TabInd.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+TabInd.BorderSizePixel  = 0
+TabInd.Parent = TabBar
+local TIC = Instance.new("UICorner")
+TIC.CornerRadius = UDim.new(0, 8)
+TIC.Parent = TabInd
+
+local function MakeTabBtn(text, xScale, xOffset)
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.new(0.25, 0, 1, 0)
+	btn.Position = UDim2.new(xScale, xOffset, 0, 0)
+	btn.BackgroundTransparency = 1
+	btn.Text = text
+	btn.TextColor3 = Color3.fromRGB(120, 120, 120)
+	btn.Font = Enum.Font.GothamBold
+	btn.TextSize = 12
+	btn.Parent = TabBar
+	return btn
+end
+
+local VisTabBtn    = MakeTabBtn("Визуал", 0, 0)
+local MovTabBtn    = MakeTabBtn("Движ", 0.25, 0)
+local MiscTabBtn   = MakeTabBtn("Разное", 0.50, 0)
+local AuthorTabBtn = MakeTabBtn("Автор", 0.75, 0)
+VisTabBtn.TextColor3 = Color3.fromRGB(40, 40, 40)
+
+local function MakePanel()
+	local p = Instance.new("Frame")
+	p.Size = UDim2.new(1, -20, 1, -56)
+	p.Position = UDim2.new(0, 10, 0, 56)
+	p.BackgroundTransparency = 1
+	p.Visible = false
+	p.Parent = Content
+	return p
+end
+
+local VisPanel    = MakePanel(); VisPanel.Visible = true
+local MovPanel    = MakePanel()
+local MiscPanel   = MakePanel()
+local AuthorPanel = MakePanel()
+
+---------------------------------------------------
+-- TOGGLE MAKER
+---------------------------------------------------
+local function MakeToggle(parent, label, notifText, yPos, onEnable, onDisable)
+	local row = Instance.new("Frame")
+	row.Size = UDim2.new(1, 0, 0, 44)
+	row.Position = UDim2.new(0, 0, 0, yPos)
+	row.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	row.BorderSizePixel  = 0
+	row.Parent = parent
+	local rc = Instance.new("UICorner")
+	rc.CornerRadius = UDim.new(0, 10)
+	rc.Parent = row
+
+	local lbl = Instance.new("TextLabel")
+	lbl.Size = UDim2.new(1, -70, 1, 0)
+	lbl.Position = UDim2.new(0, 14, 0, 0)
+	lbl.BackgroundTransparency = 1
+	lbl.Text = label
+	lbl.TextColor3 = Color3.fromRGB(40, 40, 40)
+	lbl.Font = Enum.Font.Gotham
+	lbl.TextSize = 14
+	lbl.TextXAlignment = Enum.TextXAlignment.Left
+	lbl.Parent = row
+
+	local swBg = Instance.new("Frame")
+	swBg.Size = UDim2.new(0, 40, 0, 22)
+	swBg.Position = UDim2.new(1, -52, 0.5, -11)
+	swBg.BackgroundColor3 = Color3.fromRGB(210, 210, 210)
+	swBg.BorderSizePixel  = 0
+	swBg.Parent = row
+	local sbc = Instance.new("UICorner")
+	sbc.CornerRadius = UDim.new(1, 0)
+	sbc.Parent = swBg
+
+	local knob = Instance.new("Frame")
+	knob.Size = UDim2.new(0, 16, 0, 16)
+	knob.Position = UDim2.new(0, 3, 0.5, -8)
+	knob.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	knob.BorderSizePixel  = 0
+	knob.Parent = swBg
+	local kc = Instance.new("UICorner")
+	kc.CornerRadius = UDim.new(1, 0)
+	kc.Parent = knob
+
+	local enabled = false
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.new(1, 0, 1, 0)
+	btn.BackgroundTransparency = 1
+	btn.Text = ""
+	btn.Parent = row
+
+	btn.MouseButton1Click:Connect(function()
+		enabled = not enabled
+		if enabled then
+			swBg.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
+			knob.Position = UDim2.new(1, -19, 0.5, -8)
+			if _G.PlayGrapeSound then _G.PlayGrapeSound(true) end
+			if _G.ShowGrapeNotif then _G.ShowGrapeNotif(notifText, true) end
+			if onEnable then onEnable() end
+		else
+			swBg.BackgroundColor3 = Color3.fromRGB(210, 210, 210)
+			knob.Position = UDim2.new(0, 3, 0.5, -8)
+			if _G.PlayGrapeSound then _G.PlayGrapeSound(false) end
+			if _G.ShowGrapeNotif then _G.ShowGrapeNotif(notifText, false) end
+			if onDisable then onDisable() end
+		end
+	end)
+end
+
+local function MakeHeader(parent, text, y)
+	local h = Instance.new("TextLabel")
+	h.Size = UDim2.new(1, 0, 0, 16)
+	h.Position = UDim2.new(0, 4, 0, y)
+	h.BackgroundTransparency = 1
+	h.Text = text
+	h.TextColor3 = Color3.fromRGB(150, 150, 150)
+	h.Font = Enum.Font.GothamBold
+	h.TextSize = 10
+	h.TextXAlignment = Enum.TextXAlignment.Left
+	h.Parent = parent
+end
+
+---------------------------------------------------
+-- SLIDER MAKER
+---------------------------------------------------
+local function MakeSlider(parent, label, yPos, minVal, maxVal, defaultVal, notifText, onValueChanged)
+	local row = Instance.new("Frame")
+	row.Size = UDim2.new(1, 0, 0, 52)
+	row.Position = UDim2.new(0, 0, 0, yPos)
+	row.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	row.BorderSizePixel  = 0
+	row.Parent = parent
+	local rc = Instance.new("UICorner")
+	rc.CornerRadius = UDim.new(0, 10)
+	rc.Parent = row
+
+	local lbl = Instance.new("TextLabel")
+	lbl.Size = UDim2.new(0.6, -10, 1, 0)
+	lbl.Position = UDim2.new(0, 14, 0, 0)
+	lbl.BackgroundTransparency = 1
+	lbl.Text = label .. " (" .. tostring(defaultVal) .. "x)"
+	lbl.TextColor3 = Color3.fromRGB(40, 40, 40)
+	lbl.Font = Enum.Font.Gotham
+	lbl.TextSize = 13
+	lbl.TextXAlignment = Enum.TextXAlignment.Left
+	lbl.Parent = row
+
+	local valueLabel = Instance.new("TextLabel")
+	valueLabel.Size = UDim2.new(0.4, -20, 1, 0)
+	valueLabel.Position = UDim2.new(0.6, 0, 0, 0)
+	valueLabel.BackgroundTransparency = 1
+	valueLabel.Text = tostring(defaultVal) .. "x"
+	valueLabel.TextColor3 = Color3.fromRGB(30, 30, 30)
+	valueLabel.Font = Enum.Font.GothamBold
+	valueLabel.TextSize = 14
+	valueLabel.TextXAlignment = Enum.TextXAlignment.Right
+	valueLabel.Parent = row
+
+	local sliderBg = Instance.new("Frame")
+	sliderBg.Size = UDim2.new(1, -28, 0, 4)
+	sliderBg.Position = UDim2.new(0, 14, 0.7, 0)
+	sliderBg.BackgroundColor3 = Color3.fromRGB(200, 200, 200)
+	sliderBg.BorderSizePixel = 0
+	sliderBg.Parent = row
+	local sbc = Instance.new("UICorner")
+	sbc.CornerRadius = UDim.new(1, 0)
+	sbc.Parent = sliderBg
+
+	local fill = Instance.new("Frame")
+	fill.Size = UDim2.new((defaultVal - minVal) / (maxVal - minVal), 0, 1, 0)
+	fill.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
+	fill.BorderSizePixel = 0
+	fill.Parent = sliderBg
+	local fc = Instance.new("UICorner")
+	fc.CornerRadius = UDim.new(1, 0)
+	fc.Parent = fill
+
+	local knobSlide = Instance.new("Frame")
+	knobSlide.Size = UDim2.new(0, 14, 0, 14)
+	knobSlide.Position = UDim2.new((defaultVal - minVal) / (maxVal - minVal), -7, 0.5, -7)
+	knobSlide.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	knobSlide.BorderSizePixel = 0
+	knobSlide.Parent = sliderBg
+	local ksc = Instance.new("UICorner")
+	ksc.CornerRadius = UDim.new(1, 0)
+	ksc.Parent = knobSlide
+	
+	local borderSlide = Instance.new("Frame")
+	borderSlide.Size = UDim2.new(1, 0, 1, 0)
+	borderSlide.BackgroundTransparency = 1
+	borderSlide.BorderSizePixel = 2
+	borderSlide.BorderColor3 = Color3.fromRGB(30, 30, 30)
+	borderSlide.Parent = knobSlide
+	local bsc = Instance.new("UICorner")
+	bsc.CornerRadius = UDim.new(1, 0)
+	bsc.Parent = borderSlide
+
+	local dragging = false
+	local sliderValue = defaultVal
+
+	local function UpdateSlider(mouseX)
+		local relX = math.clamp((mouseX - sliderBg.AbsolutePosition.X) / sliderBg.AbsoluteSize.X, 0, 1)
+		sliderValue = minVal + relX * (maxVal - minVal)
+		sliderValue = math.round(sliderValue * 10) / 10
+		fill.Size = UDim2.new(relX, 0, 1, 0)
+		knobSlide.Position = UDim2.new(relX, -7, 0.5, -7)
+		valueLabel.Text = tostring(sliderValue) .. "x"
+		lbl.Text = label .. " (" .. tostring(sliderValue) .. "x)"
+		
+		if onValueChanged then
+			onValueChanged(sliderValue)
+		end
+	end
+
+	knobSlide.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 then
+			dragging = true
+		end
+	end)
+
+	UserInputService.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 and dragging then
+			dragging = false
+			if _G.PlayGrapeSound then _G.PlayGrapeSound(true) end
+			if _G.ShowGrapeNotif then _G.ShowGrapeNotif(notifText .. ": " .. tostring(sliderValue) .. "x", true) end
+		end
+	end)
+
+	sliderBg.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 then
+			dragging = true
+			UpdateSlider(input.Position.X)
+		end
+	end)
+
+	UserInputService.InputChanged:Connect(function(input)
+		if dragging and input.UserInputType == Enum.UserInputType.MouseMovement then
+			UpdateSlider(input.Position.X)
+		end
+	end)
+end
+
+---------------------------------------------------
+-- PANELS SETUP
+---------------------------------------------------
+MakeHeader(VisPanel, "ESP", 0)
+MakeToggle(VisPanel, "ESP предметов", "ESP", 18,
+	function() if _G.ScanAndTag then _G.ESPEnabled = true; _G.ScanAndTag() end end,
+	function() if _G.ClearAllTags then _G.ESPEnabled = false; _G.ClearAllTags() end end
+)
+
+MakeHeader(VisPanel, "Графика", 70)
+MakeToggle(VisPanel, "Низкая графика", "Low Gfx", 88,
+	function() if _G.EnableLowGfx then _G.EnableLowGfx() end end,
+	function() if _G.DisableLowGfx then _G.DisableLowGfx() end end
+)
+
+MakeHeader(MovPanel, "Скорость", 0)
+MakeToggle(MovPanel, "Спидхак", "Speedhack", 18,
+	function()
+		_G.SpeedEnabled = true
+		if _G.EnableSpeed then _G.EnableSpeed() end
+	end,
+	function()
+		_G.SpeedEnabled = false
+		if _G.DisableSpeed then _G.DisableSpeed() end
+	end
+)
+
+MakeSlider(MovPanel, "Множитель скорости", 72, 1.0, 5.0, 1.5, "Скорость", function(val)
+	_G.SpeedMultiplier = val
+end)
+
+MakeHeader(MiscPanel, "Машина", 0)
+MakeToggle(MiscPanel, "Бесконечное топливо", "Fuel", 18,
+	function() if _G.EnableInfFuel then _G.EnableInfFuel() end end,
+	function() if _G.DisableInfFuel then _G.DisableInfFuel() end end
+)
+MakeToggle(MiscPanel, "Нет урона", "No Damage", 70,
+	function() if _G.EnableNoCarDamage then _G.EnableNoCarDamage() end end,
+	function() if _G.DisableNoCarDamage then _G.DisableNoCarDamage() end end
+)
+
+local AuthorName = Instance.new("TextLabel")
+AuthorName.Size = UDim2.new(1, 0, 0, 50)
+AuthorName.Position = UDim2.new(0, 0, 0.3, 0)
+AuthorName.BackgroundTransparency = 1
+AuthorName.Text = "👁️Batter"
+AuthorName.TextColor3 = Color3.fromRGB(30, 30, 30)
+AuthorName.Font = Enum.Font.GothamBold
+AuthorName.TextSize = 24
+AuthorName.Parent = AuthorPanel
+
+local AuthorTG = Instance.new("TextLabel")
+AuthorTG.Size = UDim2.new(1, 0, 0, 30)
+AuthorTG.Position = UDim2.new(0, 0, 0.5, 0)
+AuthorTG.BackgroundTransparency = 1
+AuthorTG.Text = "🗾TG:EvoBatter"
+AuthorTG.TextColor3 = Color3.fromRGB(100, 100, 100)
+AuthorTG.Font = Enum.Font.Gotham
+AuthorTG.TextSize = 16
+AuthorTG.Parent = AuthorPanel
+
+---------------------------------------------------
+-- TAB LOGIC
+---------------------------------------------------
+local function SwitchTab(tab)
+	VisPanel.Visible    = (tab == "vis")
+	MovPanel.Visible    = (tab == "mov")
+	MiscPanel.Visible   = (tab == "misc")
+	AuthorPanel.Visible = (tab == "author")
+
+	VisTabBtn.TextColor3    = Color3.fromRGB(120, 120, 120)
+	MovTabBtn.TextColor3    = Color3.fromRGB(120, 120, 120)
+	MiscTabBtn.TextColor3   = Color3.fromRGB(120, 120, 120)
+	AuthorTabBtn.TextColor3 = Color3.fromRGB(120, 120, 120)
+
+	if tab == "vis" then
+		TabInd.Position = UDim2.new(0, 3, 0, 3)
+		VisTabBtn.TextColor3 = Color3.fromRGB(40, 40, 40)
+	elseif tab == "mov" then
+		TabInd.Position = UDim2.new(0.25, 1, 0, 3)
+		MovTabBtn.TextColor3 = Color3.fromRGB(40, 40, 40)
+	elseif tab == "misc" then
+		TabInd.Position = UDim2.new(0.50, 1, 0, 3)
+		MiscTabBtn.TextColor3 = Color3.fromRGB(40, 40, 40)
+	else
+		TabInd.Position = UDim2.new(0.75, 1, 0, 3)
+		AuthorTabBtn.TextColor3 = Color3.fromRGB(40, 40, 40)
+	end
+end
+
+VisTabBtn.MouseButton1Click:Connect(function()    SwitchTab("vis") end)
+MovTabBtn.MouseButton1Click:Connect(function()    SwitchTab("mov") end)
+MiscTabBtn.MouseButton1Click:Connect(function()   SwitchTab("misc") end)
+AuthorTabBtn.MouseButton1Click:Connect(function() SwitchTab("author") end)
+
+---------------------------------------------------
+-- COLLAPSE
+---------------------------------------------------
+local Collapsed = false
+Arrow.MouseButton1Click:Connect(function()
+	Collapsed = not Collapsed
+	if Collapsed then
+		Main.Size       = UDim2.new(0, 300, 0, 51)
+		Content.Visible = false
+		Arrow.Text      = "›"
+	else
+		Main.Size       = UDim2.new(0, 300, 0, 450)
+		Content.Visible = true
+		Arrow.Text      = "‹"
+	end
+end)
+
+print("✅ Grape GUI Loaded")
+
